@@ -3,7 +3,7 @@
 ## Notes: Saves one character's UI setup and applies it to new characters on first login.
 ## Author: Gameforce Gaming
 ## Version: 0.1
-## OptionalDeps: LuxthosUI, EllesmereUI
+## OptionalDeps: EllesmereUI
 ## SavedVariables: ForeverTemplateDB
 ## SavedVariablesPerCharacter: ForeverTemplateCharDB
 

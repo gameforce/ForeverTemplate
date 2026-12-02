@@ -32,6 +32,7 @@ end
 local AddOns = C_AddOns or {
     GetNumAddOns = GetNumAddOns, GetAddOnInfo = GetAddOnInfo, GetAddOnEnableState = GetAddOnEnableState,
     EnableAddOn = EnableAddOn, DisableAddOn = DisableAddOn, IsAddOnLoaded = IsAddOnLoaded,
+    GetAddOnMetadata = GetAddOnMetadata,
 }
 local GetSpellName = C_Spell and C_Spell.GetSpellName or GetSpellInfo
 local function GetSpellID(name)
@@ -110,7 +111,7 @@ local function ApplyEditMode(name)
     return true
 end
 
--- The tooltip's place in an Edit Mode layout (Luxthos UI's updates reset it to his default).
+-- The tooltip's place in an Edit Mode layout (a UI update can reset it).
 local TOOLTIP_SYSTEM = Enum.EditModeSystem and Enum.EditModeSystem.HudTooltip
 local ANCHOR_KEYS = { "point", "relativeTo", "relativePoint", "offsetX", "offsetY" }
 
@@ -464,9 +465,6 @@ local function Apply(tries)
     if #errors > failed then
         Print(#errors - failed .. " part(s) failed; type /ft errors for details.")
     end
-    if AddOns.IsAddOnLoaded("LuxthosUI") then
-        Print("Luxthos UI: run /lux once for this class's Cooldown Manager layout.")
-    end
     if reload then
         Print("Addon list changed; click Reload in the popup (or type /reload).")
         StaticPopup_Show("FOREVERTEMPLATE_RELOAD")
@@ -487,11 +485,11 @@ local function Status()
     Print("This character: " .. (CDB.applied and ("applied " .. CDB.applied) or "not applied") .. "; auto-apply " .. (DB.auto and "on" or "off"))
 end
 
----------------------------------------------------------------- Keep my EllesmereUI changes across Luxthos UI updates
--- /ft keep stores every EllesmereUI setting that differs from Luxthos's own profile (the one in his pack).
--- /ft restore writes those settings back after an update replaced the profile. Settings Luxthos did not
--- change stay at his new values; only the ones you changed come back.
--- tooltipFixedPos: Luxthos moved the tooltip to Blizzard's Edit Mode, so an old EllesmereUI position must not return.
+---------------------------------------------------------------- Keep my EllesmereUI changes across EllesmereUI updates
+-- /ft keep stores every EllesmereUI setting that differs from EllesmereUI's own defaults, plus the Cooldown Manager
+-- Bar Glows and Tracking Bars. /ft restore writes them back after an update reset or migrated them away.
+-- Settings you never changed are not stored, so they follow EllesmereUI's new defaults.
+-- tooltipFixedPos: the tooltip is placed with Blizzard's Edit Mode, so an old EllesmereUI position must not return.
 -- (The Edit Mode tooltip position is kept separately, see KeepTooltip.)
 -- bagVisualOrder: item ids sorted into bag categories (inventory state, not a setting).
 -- EllesmereUIQuickdraw: the module is off and its listed values are all defaults that EllesmereUI fills in.
@@ -514,8 +512,8 @@ local function SameValue(a, b)
 end
 
 -- Every setting in `mine` that is missing from `base` or differs from it, as { path = {keys...}, value = v }.
--- `def` holds EllesmereUI's own defaults for the same place: a profile string leaves out settings that are at
--- their default, so a setting missing from `base` is compared with the default instead.
+-- `def` holds EllesmereUI's own defaults for the same place: a setting missing from `base` is compared with
+-- the default instead.
 local function Diff(mine, base, path, out, def)
     for k, v in pairs(mine) do
         if not KeepSkipped(k) then
@@ -545,25 +543,6 @@ local function Diff(mine, base, path, out, def)
     return out
 end
 
--- How many of base's settings also exist in mine, out of all of base's: a sanity check that both have the same shape.
-local function SharedLeaves(base, mine)
-    local shared, total = 0, 0
-    for k, v in pairs(base) do
-        if not KeepSkipped(k) then
-            if type(v) == "table" then
-                local s, t = SharedLeaves(v, type(mine) == "table" and mine[k] or nil)
-                shared, total = shared + s, total + t
-            else
-                total = total + 1
-                if type(mine) == "table" and mine[k] ~= nil then
-                    shared = shared + 1
-                end
-            end
-        end
-    end
-    return shared, total
-end
-
 -- Writes each stored setting into `profile`, creating tables on the way. Returns how many were written.
 local function Patch(profile, patch)
     local written = 0
@@ -586,26 +565,6 @@ local function Patch(profile, patch)
         end
     end
     return written
-end
-
--- Luxthos's EllesmereUI profile as his pack ships it, decoded by EllesmereUI itself, and the pack's id.
-local function LuxProfile()
-    local eui, pack = EllesmereUI, LuxthosUI_Pack
-    if type(eui) ~= "table" or type(eui.DecodeProfileString) ~= "function" then
-        return nil, "EllesmereUI is not loaded."
-    end
-    if type(pack) ~= "table" or type(pack.profiles) ~= "table" then
-        return nil, "Luxthos UI's data is not loaded."
-    end
-    for _, p in ipairs(pack.profiles) do
-        if type(p.import) == "string" and p.import:find("^!EUI_") then
-            local data = eui.DecodeProfileString(p.import)
-            if type(data) == "table" then
-                return data, pack.id
-            end
-        end
-    end
-    return nil, "No EllesmereUI profile found in Luxthos UI's data."
 end
 
 -- EllesmereUI's default settings per module, shaped like a profile ({ addons = { [folder] = defaults } }).
@@ -672,8 +631,8 @@ local function DropOffModules(patch)
 end
 
 -- Bar Glows (Cooldown Manager > Bar Glows) are not in the profile: EllesmereUI keeps them per spec in
--- EllesmereUIDB.spellAssignments.profiles[name].specProfiles[spec].barGlows, and a profile string carries
--- them as cdmSpells[spec].barGlows. selectedBar is only the bar last picked in the options.
+-- EllesmereUIDB.spellAssignments.profiles[name].specProfiles[spec].barGlows. selectedBar is only the bar
+-- last picked in the options.
 local function SpecProfiles(name)
     local sa = EllesmereUIDB and EllesmereUIDB.spellAssignments
     local bucket = sa and type(sa.profiles) == "table" and sa.profiles[name]
@@ -691,7 +650,7 @@ local SPEC_SECTIONS = {
 }
 local ROOT_LABEL = { glows = "BarGlows", tbars = "TrackingBars" }
 
--- Every Bar Glow and Tracking Bar setting in `specs` that differs from Luxthos's (`baseSpecs`, his cdmSpells),
+-- Every Bar Glow and Tracking Bar setting in `specs` that differs from `baseSpecs` (nil = store them all),
 -- with path { spec, section, ... } and a root mark. Spec keys can be numbers or strings on either side.
 local function DiffSpecStore(specs, baseSpecs, out)
     for spec, prof in pairs(specs) do
@@ -722,33 +681,38 @@ local function ActiveEUIProfile()
     end
 end
 
+-- EllesmereUI's version, to notice an update between /ft keep and /ft restore.
+local function EUIVersion()
+    local ok, v = pcall(AddOns.GetAddOnMetadata, "EllesmereUI", "Version")
+    return ok and v or nil
+end
+
 local function Keep(force)
-    local base, id = LuxProfile()
-    if not base then
-        return Print(id)
+    if type(EllesmereUI) ~= "table" then
+        return Print("EllesmereUI is not loaded.")
     end
-    -- Luxthos's pack is newer than the last keep and that keep was not restored for it. Storing now would
-    -- replace it, and would count leftovers from his old pack as your changes if his update is not applied yet.
-    local last = DB.keep
-    if last and id and last.luxId ~= id and last.restoredFor ~= id and not force then
-        Print(("Luxthos UI changed since your settings were kept (%s), so nothing was stored."):format(tostring(last.date)))
-        Print("Apply his update with /lux, then type /ft restore, then /ft keep. To replace the stored settings with your current ones anyway, type /ft keep force.")
+    local defaults = EUIDefaults()
+    if not defaults then
+        return Print("Could not read EllesmereUI's defaults, so nothing was stored.")
+    end
+    -- EllesmereUI updated since the last keep and that keep was not restored for it. Storing now could replace
+    -- the stored settings with what the update left, if it reset some of them.
+    local last, version = DB.keep, EUIVersion()
+    if last and last.euiVersion and version and last.euiVersion ~= version and last.restoredFor ~= version and not force then
+        Print(("EllesmereUI updated (%s to %s) since your settings were kept (%s), so nothing was stored."):format(last.euiVersion, version, tostring(last.date)))
+        Print("If the update reset any of your changes, type /ft restore first, then /ft keep. To replace the stored settings with your current ones anyway, type /ft keep force.")
         return
     end
     local name, mine = ActiveEUIProfile()
     if not name then
         return Print("Could not read the active EllesmereUI profile.")
     end
-    local shared, total = SharedLeaves(base, mine)
-    if total == 0 or shared / total < 0.5 then
-        return Print(("Profile '%s' does not look like Luxthos's (%d of %d settings line up), so nothing was stored."):format(name, shared, total))
-    end
-    local patch, offModules = DropOffModules(Diff(mine, base, {}, {}, EUIDefaults()))
+    local patch, offModules = DropOffModules(Diff(mine, nil, {}, {}, defaults))
     local specs = SpecProfiles(name)
     if specs then
-        DiffSpecStore(specs, base.cdmSpells, patch)
+        DiffSpecStore(specs, nil, patch)
     end
-    DB.keep = { profile = name, luxId = id, date = date("%Y-%m-%d %H:%M"), patch = patch, tooltip = Try("keep tooltip", KeepTooltip) }
+    DB.keep = { profile = name, euiVersion = version, date = date("%Y-%m-%d %H:%M"), patch = patch, tooltip = Try("keep tooltip", KeepTooltip) }
     local per = {}
     for _, e in ipairs(patch) do
         local group = e.root and (ROOT_LABEL[e.root] or e.root) or tostring(e.path[1] == "addons" and e.path[2] or e.path[1])
@@ -763,7 +727,7 @@ local function Keep(force)
     for i = 1, math.min(8, #list) do
         parts[i] = list[i][1] .. " " .. list[i][2]
     end
-    Print(("Kept %d settings of profile '%s' that differ from Luxthos UI%s."):format(#patch, name, #patch > 0 and (": " .. table.concat(parts, ", ")) or ""))
+    Print(("Kept %d settings of profile '%s' that differ from EllesmereUI's defaults%s."):format(#patch, name, #patch > 0 and (": " .. table.concat(parts, ", ")) or ""))
     if #offModules > 0 then
         Print("Not stored, because the module is switched off: " .. table.concat(offModules, ", ") .. ".")
     end
@@ -771,7 +735,7 @@ local function Keep(force)
     if tip then
         Print(("Kept the tooltip position of Edit Mode layout '%s' (%s %.1f, %.1f)."):format(tip.layout, tostring(tip.anchor.point), tip.anchor.offsetX or 0, tip.anchor.offsetY or 0))
     end
-    Print("After updating Luxthos UI, type /ft restore.")
+    Print("If an EllesmereUI update resets your changes, type /ft restore.")
 end
 
 -- Prints the stored settings, one per line ("Module.path = value"); `filter` keeps lines containing that text.
@@ -814,7 +778,7 @@ end
 local function Restore()
     local k = DB.keep
     if not k then
-        return Print("Nothing stored. Type /ft keep before you update Luxthos UI.")
+        return Print("Nothing stored. Type /ft keep before you update EllesmereUI.")
     end
     if InCombatLockdown() then
         return Print("In combat; type /ft restore when it ends.")
@@ -842,7 +806,7 @@ local function Restore()
             Print(("%d kept Bar Glow and Tracking Bar settings were not restored: profile '%s' has no Cooldown Manager spell store."):format(#glows, k.profile))
         end
     end
-    k.restoredFor = LuxthosUI_Pack and LuxthosUI_Pack.id or k.luxId
+    k.restoredFor = EUIVersion() or k.euiVersion
     Print(("Restored %d of %d kept settings into '%s' (stored %s)."):format(written, #k.patch, k.profile, k.date))
     StaticPopup_Show("FOREVERTEMPLATE_KEEP_RELOAD")
 end
@@ -857,12 +821,12 @@ StaticPopupDialogs["FOREVERTEMPLATE_KEEP_RELOAD"] = {
     hideOnEscape = true,
 }
 
--- A new Luxthos pack since the last /ft keep: remind once per pack.
+-- A new EllesmereUI version since the last /ft keep: remind at login until /ft restore or a new /ft keep.
 local function CheckKeepReminder()
     local k = DB.keep
-    local id = LuxthosUI_Pack and LuxthosUI_Pack.id
-    if k and id and k.luxId ~= id and k.restoredFor ~= id then
-        Print("Luxthos UI changed since your settings were kept. Type /ft restore to put your EllesmereUI changes back.")
+    local version = EUIVersion()
+    if k and k.euiVersion and version and k.euiVersion ~= version and k.restoredFor ~= version then
+        Print(("EllesmereUI updated (%s to %s) since your settings were kept. If any of your changes are gone, type /ft restore."):format(k.euiVersion, version))
     end
 end
 
@@ -936,6 +900,11 @@ frame:SetScript("OnEvent", function(_, event, name)
         end
         DB.ignore = DB.ignore or {}
         DB.tracker, DB.keepTracker = nil, nil -- the tracker fix was removed; drop what it saved
+        if DB.keep and DB.keep.luxId then
+            -- Stored against Luxthos UI's profile, which is gone; /ft keep now stores against EllesmereUI's defaults.
+            -- Set aside rather than deleted, so /ft restore cannot write those old values back.
+            DB.keepLuxthos, DB.keep = DB.keep, nil
+        end
     elseif event == "PLAYER_LOGIN" then
         C_Timer.After(6, CheckKeepReminder)
         if DB.template and not CDB.applied and DB.auto then

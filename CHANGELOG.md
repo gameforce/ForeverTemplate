@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `/ft keep` and `/ft restore` no longer need Luxthos UI: `/ft keep` stores the EllesmereUI settings that differ from EllesmereUI's own defaults, plus all Bar Glows and Tracking Bars, and the login reminder and the `/ft keep` safety stop now watch EllesmereUI's version instead of Luxthos UI's pack. A keep stored against Luxthos UI's profile is set aside on load (`keepLuxthos`), so `/ft restore` cannot write those old values back. Removed the `/lux` hint after `/ft apply` and LuxthosUI from OptionalDeps. Unit-tested outside the game; not yet run in the game client.
 - `/ft keep` and `/ft restore` now also keep the tooltip position in your Edit Mode layout (Luxthos UI updates reset it to his default). `/ft restore` writes it back into the layout; close Edit Mode first. Tested in the Forever client.
 - `/ft keep` and `/ft restore`: store the EllesmereUI settings you changed compared with Luxthos UI's profile and put them back after a Luxthos UI update. The merge logic is unit-tested outside the game; not yet run in the game client.
 - `/ft keep` and `/ft restore` now also cover Cooldown Manager Bar Glows, which EllesmereUI stores per spec outside the profile. `/ft keep list barglows` shows them. Unit-tested outside the game; not yet run against a real Luxthos UI update.
